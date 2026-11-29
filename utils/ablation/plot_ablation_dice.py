@@ -5,6 +5,7 @@ Usage:
     python utils/ablation/plot_ablation_dice.py wandb_export.csv
     python utils/ablation/plot_ablation_dice.py wandb_export.csv --show-counts --save dice.png
     python utils/ablation/plot_ablation_dice.py wandb_export.csv --show-values --max-iteration 3
+    python utils/ablation/plot_ablation_dice.py wandb_export.csv --show-variance --save dice.png
 
 Requires: pandas, numpy, matplotlib
 
@@ -16,6 +17,9 @@ that iteration. Carried points have n=0.
 With --show-values, each point is labeled with its Dice value (six decimals).
 With --max-iteration N, only iterations 1 through N contribute to the results,
 including the overall best values.
+With --show-variance, show mean +/- one sample standard deviation across complete
+seeds at the epoch with the best mean Dice (variance uses ddof=1). At least two
+complete runs are required. Carried points have no estimated spread.
 """
 
 import argparse
@@ -116,6 +120,7 @@ def read_grouped_metrics(csv_path, epochs_per_iteration, max_iteration=None):
         run_df = pd.DataFrame(seed_series)
 
         iteration_max = {}
+        iteration_variance = {}
         iteration_counts = {}
         iterations = sorted(set(int(step // epochs_per_iteration) for step in run_df.index if step >= 0))
 
@@ -140,15 +145,23 @@ def read_grouped_metrics(csv_path, epochs_per_iteration, max_iteration=None):
             # Use the same complete runs at every epoch of this iteration.
             mean_dice = block.loc[:, complete_runs].mean(axis=1)
             iteration_max[idx + 1] = float(mean_dice.max())
+            best_epoch = mean_dice.idxmax()
+            iteration_variance[idx + 1] = (
+                float(block.loc[best_epoch, complete_runs].var(ddof=1))
+                if count >= 2 else np.nan
+            )
 
         if not iteration_max:
             print(f"WARNUNG: Keine vollständige Iteration für {key[0]} / {key[1]}.")
             continue
 
+        best_iteration = max(iteration_max, key=iteration_max.get)
         results[key] = {
             "per_iteration": iteration_max,
+            "per_iteration_variance": iteration_variance,
             "per_iteration_counts": iteration_counts,
             "best_overall": max(iteration_max.values()),
+            "best_overall_variance": iteration_variance[best_iteration],
             "seeds": sorted(seed_series),
         }
 
@@ -181,7 +194,9 @@ def read_grouped_metrics(csv_path, epochs_per_iteration, max_iteration=None):
 # Plot results
 # ============================================================================
 
-def plot_results(results, save_path=None, show_counts=False, show_values=False):
+def plot_results(
+    results, save_path=None, show_counts=False, show_values=False, show_variance=False
+):
     # ------------------------------------------------------------------------
     # Figure / colors / line styles
     # ------------------------------------------------------------------------
@@ -211,6 +226,25 @@ def plot_results(results, save_path=None, show_counts=False, show_values=False):
     for (ablation_id, noise), result in results.items():
         per_iteration = result["per_iteration"]
         carried = set(result.get("carried_iterations", []))
+
+        if show_variance:
+            means = np.array(list(per_iteration.values()))
+            stds = np.array([
+                np.sqrt(result["per_iteration_variance"].get(iteration, np.nan))
+                for iteration in per_iteration
+            ])
+            ax1.fill_between(
+                list(per_iteration), means - stds, means + stds,
+                color=colors[(ablation_id, noise)], alpha=0.15,
+            )
+            # Error bars also show the spread for isolated valid iterations.
+            valid = np.isfinite(stds)
+            if valid.any():
+                ax1.errorbar(
+                    np.array(list(per_iteration))[valid], means[valid],
+                    yerr=stds[valid], fmt="none", capsize=3,
+                    color=colors[(ablation_id, noise)], alpha=0.6,
+                )
 
         ax1.plot(
             list(per_iteration),
@@ -255,6 +289,9 @@ def plot_results(results, save_path=None, show_counts=False, show_values=False):
     ax1.set_xticks(sorted({i for r in results.values() for i in r["per_iteration"]}))
     ax1.grid(alpha=0.3)
     handles, labels = ax1.get_legend_handles_labels()
+    if show_variance:
+        handles.append(Patch(facecolor="gray", alpha=0.3))
+        labels.append("Mean ± 1 SD across seeds (n≥2)")
     if any(r.get("carried_iterations") for r in results.values()):
         handles.append(Line2D([], [], color="black", marker="x", linestyle="none", markersize=7))
         labels.append("Carried forward (missing/incomplete iteration)")
@@ -281,9 +318,25 @@ def plot_results(results, save_path=None, show_counts=False, show_values=False):
             label=noise,
             color=[colors[(a, noise)] for a in ablations],
         )
+        if show_variance:
+            stds = np.array([
+                np.sqrt(results[(a, noise)]["best_overall_variance"])
+                if (a, noise) in results else np.nan
+                for a in ablations
+            ])
+            valid = np.isfinite(stds)
+            if valid.any():
+                ax2.errorbar(
+                    (xs - group_width / 2 + (offset + 0.5) * bar_width)[valid],
+                    np.array(heights)[valid], yerr=stds[valid],
+                    fmt="none", ecolor="black", capsize=3,
+                )
 
     ax2.set_xticks(xs, ablations)
-    ax2.set_title("Best mean Dice across all NST iterations")
+    ax2.set_title(
+        "Best mean Dice across all NST iterations"
+        + ("\nError bars: ±1 SD across seeds (n≥2)" if show_variance else "")
+    )
     ax2.set_xlabel("Ablation ID")
     ax2.set_ylabel("Dice")
     ax2.grid(axis="y", alpha=0.3)
@@ -331,6 +384,11 @@ def main():
         help="Show the Dice value (six decimals) next to each point",
     )
     parser.add_argument(
+        "--show-variance",
+        action="store_true",
+        help="Show ±1 sample standard deviation across complete seeds at the best mean epoch (n>=2)",
+    )
+    parser.add_argument(
         "--max-iteration",
         type=int,
         help="Include only NST iterations up to this number (inclusive, starting at 1)",
@@ -366,7 +424,8 @@ def main():
     # ------------------------------------------------------------------------
 
     plot_results(
-        results, args.save, show_counts=args.show_counts, show_values=args.show_values
+        results, args.save, show_counts=args.show_counts, show_values=args.show_values,
+        show_variance=args.show_variance,
     )
 
 

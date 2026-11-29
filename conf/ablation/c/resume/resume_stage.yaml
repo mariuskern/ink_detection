@@ -1,0 +1,9 @@
+# @package _global_
+
+# Resume the same run after three completed student iterations.
+train:
+  iterations: 6
+  start_iteration: 4
+  teacher_checkpoint: auto
+  resume_output_dir: ${ablation.run_dir}
+  resume_run: auto

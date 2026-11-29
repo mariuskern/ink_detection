@@ -1,0 +1,27 @@
+# @package train.refinement
+# Threshold/confidence/uncertainty match A4 via ablation/common/noisy_student.yaml.
+# C adds remove_small_objects and closing from refinement/advanced.yaml.
+name: base_remove_small_closing
+debug: false
+steps:
+    - name: threshold
+      threshold: 0.5
+
+    - name: confidence_mask
+      threshold: 0.8
+      update_label: true
+
+    - name: uncertainty_mask
+      threshold: 0.15
+      update_label: true
+
+    - name: remove_small_objects
+      min_size: 20000
+      connectivity: 4
+      update_mask: true
+
+    - name: binary_closing
+      kernel_size: 45
+      iterations: 2
+      probability_threshold: 0.5
+      update_mask: false
