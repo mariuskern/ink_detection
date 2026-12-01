@@ -3,11 +3,14 @@
 
 Usage:
     python utils/ablation/plot_ablation_dice.py wandb_export.csv
+    python utils/ablation/plot_ablation_dice.py exports/ --save dice.png
     python utils/ablation/plot_ablation_dice.py wandb_export.csv --show-counts --save dice.png
     python utils/ablation/plot_ablation_dice.py wandb_export.csv --show-values --max-iteration 3
     python utils/ablation/plot_ablation_dice.py wandb_export.csv --show-variance --save dice.png
 
 Requires: pandas, numpy, matplotlib
+
+Directory inputs combine all directly contained *.csv files by validation step.
 
 Each iteration averages only runs with values for every expected epoch.
 Iterations without complete runs carry forward the last available iteration's
@@ -26,6 +29,7 @@ import argparse
 import colorsys
 import re
 from collections import defaultdict
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -58,23 +62,32 @@ def read_grouped_metrics(csv_path, epochs_per_iteration, max_iteration=None):
     if max_iteration is not None and max_iteration <= 0:
         raise ValueError("max_iteration muss positiv sein.")
 
-    df = pd.read_csv(csv_path)
+    csv_path = Path(csv_path)
+    csv_paths = sorted(csv_path.glob("*.csv")) if csv_path.is_dir() else [csv_path]
+    if not csv_paths:
+        raise ValueError(f"Keine CSV-Dateien in {csv_path} gefunden.")
+
     step_column = "steps/metrics_val_dice_step"
+    frames = []
 
-    if step_column not in df:
-        raise ValueError(f"Spalte {step_column!r} fehlt im CSV-Export.")
+    for path in csv_paths:
+        df = pd.read_csv(path)
+        if step_column not in df:
+            raise ValueError(f"Spalte {step_column!r} fehlt im CSV-Export {path}.")
 
-    steps = pd.to_numeric(df[step_column], errors="coerce")
+        steps = pd.to_numeric(df[step_column], errors="coerce")
 
-    if steps.isna().any() or steps.duplicated().any():
-        raise ValueError("Die Epochen-/Schrittspalte enthält fehlende oder doppelte Werte.")
+        if steps.isna().any() or steps.duplicated().any():
+            raise ValueError("Die Epochen-/Schrittspalte enthält fehlende oder doppelte Werte.")
 
-    if not np.allclose(steps, steps.round()):
-        raise ValueError("Die Schrittspalte muss ganzzahlige Epochenindizes enthalten.")
+        if not np.allclose(steps, steps.round()):
+            raise ValueError("Die Schrittspalte muss ganzzahlige Epochenindizes enthalten.")
 
-    # Index by the validation step rather than trusting the row order.
-    df.index = steps.astype(int)
-    df = df.sort_index()
+        # Align exports by validation step rather than trusting their row order.
+        df.index = steps.astype(int)
+        frames.append(df.drop(columns=step_column))
+
+    df = pd.concat(frames, axis=1, verify_integrity=True).sort_index()
 
     if max_iteration is not None:
         df = df.loc[df.index < max_iteration * epochs_per_iteration]
@@ -370,7 +383,7 @@ def main():
     # ------------------------------------------------------------------------
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("csv", help="W&B CSV export path")
+    parser.add_argument("csv", help="W&B CSV export path or directory containing *.csv files")
     parser.add_argument("--epochs-per-iteration", type=int, default=50)
     parser.add_argument("--save", help="Optional output PNG/PDF/SVG filename")
     parser.add_argument(

@@ -8,6 +8,13 @@ Requires `pandas`, `numpy`, and `matplotlib`.
 python utils/ablation/plot_ablation_dice.py wandb_export.csv --save dice.png
 ```
 
+Alternatively, pass a directory to combine all directly contained `*.csv` files,
+aligned by validation step:
+
+```bash
+python utils/ablation/plot_ablation_dice.py exports/ --save dice.png
+```
+
 Add `--show-counts` to label each point in the iteration plot with `n=<count>`:
 
 ```bash
