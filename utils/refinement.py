@@ -522,12 +522,6 @@ class BinaryClosing(torch.nn.Module):
                 iterations=self.iterations,
             )
 
-            # probability_closed = cv2.morphologyEx(
-            #     probability,
-            #     cv2.MORPH_CLOSE,
-            #     self.kernel,
-            #     iterations=self.iterations
-            # )
             probability_closed = cv2.morphologyEx(
                 probability,
                 cv2.MORPH_CLOSE,

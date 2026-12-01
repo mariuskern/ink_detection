@@ -43,7 +43,7 @@ def save_predictions_as_images(
         if save_probability_masked and prediction.probability_masked is not None:
             _save_image(
                 output_dir,
-                "probability_masked",
+                "prediction_masked",
                 prediction.segment,
                 prediction.probability_masked,
                 name_suffix,
@@ -120,7 +120,7 @@ def save_predictions_as_images(
         if save_probability_not_refined and prediction.probability_not_refined is not None:
             _save_image(
                 output_dir,
-                "probability_not_refined",
+                "prediction_not_refined",
                 prediction.segment,
                 prediction.probability_not_refined,
                 name_suffix,
@@ -284,7 +284,7 @@ def _save_kde_plot(output_dir, name, segment, image, name_suffix, create_subfold
     plt.close(fig)
 
 
-def save_predictions_as_zarr(output_dir, predictions, iteration, save_probability=False, save_confidence=False, save_uncertainty=False, save_label=False, save_mask=False, save_probability_not_refined=False, save_label_not_refined=False, save_mask_not_refined=False):
+def save_predictions_as_zarr(output_dir, predictions, iteration, save_probability=False, save_probability_masked=False, save_confidence=False, save_uncertainty=False, save_label=False, save_mask=False, save_probability_not_refined=False, save_label_not_refined=False, save_mask_not_refined=False):
     """Save versioned pseudo data in the run's temporary directory."""
 
     predictions = list(predictions)
@@ -301,6 +301,15 @@ def save_predictions_as_zarr(output_dir, predictions, iteration, save_probabilit
                 "prediction",
                 # prediction.segment,
                 prediction.probability,
+                iteration
+            )
+
+        if save_probability_masked and prediction.probability_masked is not None:
+            _save_zarr(
+                segment_paths[prediction.segment],
+                "prediction_masked",
+                # prediction.segment,
+                prediction.probability_masked,
                 iteration
             )
 
@@ -343,7 +352,7 @@ def save_predictions_as_zarr(output_dir, predictions, iteration, save_probabilit
         if save_probability_not_refined and prediction.probability_not_refined is not None:
             _save_zarr(
                 segment_paths[prediction.segment],
-                "probability_not_refined",
+                "prediction_not_refined",
                 # prediction.segment,
                 prediction.probability_not_refined,
                 iteration
