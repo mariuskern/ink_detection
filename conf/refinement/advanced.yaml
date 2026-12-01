@@ -19,4 +19,4 @@ steps:
     kernel_size: 45
     iterations: 2
     probability_threshold: 0.5
-    update_mask: false
+    update_mask: true

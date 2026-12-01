@@ -1,0 +1,6 @@
+# @package _global_
+
+defaults:
+  - /ablation/c2/c1_low
+  - /ablation/c2/resume/resume_stage
+  - _self_

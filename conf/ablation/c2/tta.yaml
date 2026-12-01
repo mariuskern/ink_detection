@@ -1,0 +1,19 @@
+# @package train.teacher.aug
+# Frozen transforms from conf/aug/tta.yaml, without its checkpoint-selection flags.
+# tta_num: 1 in noisy_student.yaml applies each variant once per checkpoint.
+variants:
+  - transforms: []
+
+  - transforms:
+      - name: random_horizontal_flip
+        p: 1
+
+  - transforms:
+      - name: random_vertical_flip
+        p: 1
+
+  - transforms:
+      - name: random_horizontal_flip
+        p: 1
+      - name: random_vertical_flip
+        p: 1

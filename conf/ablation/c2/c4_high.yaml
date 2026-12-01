@@ -1,0 +1,23 @@
+# @package _global_
+
+defaults:
+  - noisy_student
+  - /ablation/common/model_small_high@model
+  - /ablation/common/input_noise_high@train.student.aug
+  - tta@train.teacher.aug
+  - _self_
+
+ablation:
+  id: c4
+  noise: high
+  baseline_id: a0
+
+train:
+  # A4 confidence/uncertainty only; C4 adds TTA without morphological refinement.
+  # Keep the full schedule for the continuation with student iterations 4 and 5.
+  model_schedule:
+    - /ablation/common/model_small_high
+    - /ablation/common/model_medium_high
+    - /ablation/common/model_large_high
+    - /ablation/common/model_large_high
+    - /ablation/common/model_large_high

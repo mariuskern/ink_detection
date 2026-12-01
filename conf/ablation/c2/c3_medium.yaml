@@ -1,0 +1,24 @@
+# @package _global_
+
+defaults:
+  - noisy_student
+  - /ablation/common/model_small_medium@model
+  - /ablation/common/input_noise_medium@train.student.aug
+  - refinement_remove_small_closing@train.refinement
+  - tta@train.teacher.aug
+  - _self_
+
+ablation:
+  id: c3
+  noise: medium
+  baseline_id: a0
+
+train:
+  # Index 0 restores S; students use M, L, L, L, L at 1..5.
+  # As in A4, the last schedule entry is reused for iteration 5.
+  model_schedule:
+    - /ablation/common/model_small_medium
+    - /ablation/common/model_medium_medium
+    - /ablation/common/model_large_medium
+    - /ablation/common/model_large_medium
+    - /ablation/common/model_large_medium
