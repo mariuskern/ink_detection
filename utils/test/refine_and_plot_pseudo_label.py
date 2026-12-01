@@ -131,7 +131,6 @@ def plot_refinement(prediction, *, show=True):
     """Plot input maps and refinement steps; return the figure for saving."""
     import matplotlib.pyplot as plt
 
-    probability = prediction.probability
     confidence = prediction.confidence
     uncertainty = prediction.uncertainty
     debug = getattr(prediction, "refinement_debug", {})
@@ -140,6 +139,8 @@ def plot_refinement(prediction, *, show=True):
         raise ValueError("Keine Refinement-Debug-Daten vorhanden. Aktiviere debug=True in der Refinement-Pipeline.")
 
     debug_items = list(debug.items())
+    # Threshold initializes the debug history before any probability refinement.
+    probability = debug_items[0][1]["probability"]
 
     max_steps_per_block = 5
 
@@ -148,9 +149,9 @@ def plot_refinement(prediction, *, show=True):
 
     n_blocks = len(blocks)
 
-    # Erste Spalte: Eingangskarten. Pro Block vier Spalten:
-    # Label | Mask | Label ∩ Mask | Change
-    n_cols = 1 + n_blocks * 4
+    # Erste Spalte: Eingangskarten. Pro Block fünf Spalten:
+    # Label | Mask | Label ∩ Mask | Change | Prediction
+    n_cols = 1 + n_blocks * 5
     n_rows = max(3, min(max_steps_per_block, len(debug_items)))
 
     fig, axes = plt.subplots(n_rows, n_cols, figsize=(4 * n_cols, 4 * n_rows), squeeze=False)
@@ -180,7 +181,7 @@ def plot_refinement(prediction, *, show=True):
     # ---------------------------------------------------------
 
     for block_idx, block in enumerate(blocks):
-        col_offset = 1 + block_idx * 4
+        col_offset = 1 + block_idx * 5
 
         for row, (step_name, state) in enumerate(block):
             global_idx = block_idx * max_steps_per_block + row
@@ -227,7 +228,11 @@ def plot_refinement(prediction, *, show=True):
             axes[row, col_offset + 3].imshow(resize_for_plot(difference), cmap="gray", vmin=0, vmax=1)
             axes[row, col_offset + 3].set_title(f"{global_idx + 1}: {step_name}\nLabel Change", fontsize=11)
 
-    plt.tight_layout(rect=(0, 0, 1, 0.96))
+            # Prediction probabilities after this refinement step.
+            axes[row, col_offset + 4].imshow(resize_for_plot(state["probability"]), cmap="gray", vmin=0, vmax=1)
+            axes[row, col_offset + 4].set_title(f"{global_idx + 1}: {step_name}\nPrediction Probability", fontsize=11)
+
+    plt.tight_layout(rect=(0, 0, 1, 0.96), h_pad=3)
 
     if show:
         plt.show()

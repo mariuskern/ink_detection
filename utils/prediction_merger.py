@@ -10,12 +10,14 @@ class Prediction:
     segment: str
 
     probability: np.ndarray
+    probability_not_refined: np.ndarray | None = None
+    probability_masked: np.ndarray | None = None
+
     confidence: np.ndarray | None = None
     uncertainty: np.ndarray | None = None
 
     pseudo_label: np.ndarray | None = None
     pseudo_mask: np.ndarray | None = None
-    
     pseudo_label_not_refined: np.ndarray | None = None
     pseudo_mask_not_refined: np.ndarray | None = None
     

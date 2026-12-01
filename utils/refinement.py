@@ -43,10 +43,14 @@ class LabelRefinementPipeline:
                         prediction.refinement_debug = {}
 
                     prediction.refinement_debug[step_name] = {
+                        "probability": prediction.probability.copy(),
                         "pseudo_label": prediction.pseudo_label.copy(),
                         "pseudo_mask": prediction.pseudo_mask.copy(),
                         "statistics": self._get_debug_statistics(prediction),
                     }
+
+        for prediction in predictions:
+            prediction.probability_masked = prediction.probability * prediction.pseudo_mask
 
         if is_single:
             return predictions[0]
@@ -74,6 +78,7 @@ class Threshold(torch.nn.Module):
 
     def forward(self, predictions):
         for prediction in predictions:
+            prediction.probability_not_refined = prediction.probability.copy()
             prediction.pseudo_label = (prediction.probability >= self.threshold).astype(np.uint8)
             prediction.pseudo_mask = np.ones_like(prediction.pseudo_label, dtype=bool)
             prediction.pseudo_label_not_refined = prediction.pseudo_label.copy()
@@ -83,13 +88,12 @@ class Threshold(torch.nn.Module):
 
 
 class ConfidenceMask(torch.nn.Module):
-    """Mask predictions below a confidence threshold."""
+    """Mask pseudo labels using a confidence threshold; preserve probabilities."""
 
-    def __init__(self, threshold, update_label):
+    def __init__(self, threshold):
         super().__init__()
 
         self.threshold = threshold
-        self.update_label = update_label
 
     def forward(self, predictions):
         for prediction in predictions:
@@ -100,20 +104,18 @@ class ConfidenceMask(torch.nn.Module):
             else:
                 prediction.pseudo_mask &= mask
 
-            if self.update_label:
-                prediction.pseudo_label &= mask
+            prediction.pseudo_label &= prediction.pseudo_mask
 
         return predictions
 
 
 class UncertaintyMask(torch.nn.Module):
-    """Mask predictions above an uncertainty threshold."""
+    """Mask pseudo labels using an uncertainty threshold; preserve probabilities."""
 
-    def __init__(self, threshold, update_label):
+    def __init__(self, threshold):
         super().__init__()
 
         self.threshold = threshold
-        self.update_label = update_label
 
     def forward(self, predictions):
         for prediction in predictions:
@@ -124,8 +126,7 @@ class UncertaintyMask(torch.nn.Module):
             else:
                 prediction.pseudo_mask &= mask
 
-            if self.update_label:
-                prediction.pseudo_label &= mask
+            prediction.pseudo_label &= prediction.pseudo_mask
 
         return predictions
 
@@ -210,6 +211,8 @@ class RemoveSmallObjects(torch.nn.Module):
                 prediction.pseudo_mask[removed] = False
 
             prediction.pseudo_label = refined_label.astype(np.uint8)
+
+            prediction.pseudo_label &= prediction.pseudo_mask
 
         return predictions
 
@@ -466,10 +469,10 @@ class BinaryClosing(torch.nn.Module):
     """
     Apply morphological binary closing to the pseudo label.
 
-    Optionally restricts closing to regions where the prediction probability
-    exceeds a given threshold.
-
-    Newly created pixels can optionally be added to the pseudo mask.
+    Close the full soft probabilities and the masked pseudo label.
+    probability_threshold uses the original, unrefined probabilities.
+    Newly created label pixels can optionally update the pseudo mask.
+    Mask updates can restore gaps excluded by confidence/uncertainty filters.
     """
 
     def __init__(self, kernel_size=3, iterations=1, probability_threshold=None, update_mask=False):
@@ -497,6 +500,7 @@ class BinaryClosing(torch.nn.Module):
         for prediction in predictions:
             # label = prediction.pseudo_label.astype(bool)
             label = prediction.pseudo_label.astype(np.uint8)
+            probability = prediction.probability
 
             # if self.probability_threshold is not None:
             #     probability_mask = prediction.probability >= self.probability_threshold
@@ -511,30 +515,54 @@ class BinaryClosing(torch.nn.Module):
 
             # closed = ndimage.binary_closing(label, structure=structure, iterations=self.iterations)
 
-            closed = cv2.morphologyEx(
+            label_closed = cv2.morphologyEx(
                 label,
                 cv2.MORPH_CLOSE,
                 self.kernel,
                 iterations=self.iterations,
             )
 
+            # probability_closed = cv2.morphologyEx(
+            #     probability,
+            #     cv2.MORPH_CLOSE,
+            #     self.kernel,
+            #     iterations=self.iterations
+            # )
+            probability_closed = cv2.morphologyEx(
+                probability,
+                cv2.MORPH_CLOSE,
+                self.kernel,
+                iterations=self.iterations
+            )
+
+            added = (label_closed > 0) & (label == 0)
+
             if self.probability_threshold is not None:
-                allowed = prediction.probability >= self.probability_threshold
-                refined_label = (label > 0) | ((closed > 0) & allowed)
+                allowed = prediction.probability_not_refined >= self.probability_threshold
+                added &= allowed
+                refined_label = (label > 0) | added
+                refined_probability = probability.copy()
+                refined_probability[allowed] = probability_closed[allowed]
             else:
-                refined_label = closed
+                refined_label = label_closed
+                refined_probability = probability_closed
 
             if self.update_mask:
-                added = (refined_label > 0) & (label == 0)
                 prediction.pseudo_mask[added] = True
 
             prediction.pseudo_label = refined_label.astype(np.uint8)
+            prediction.probability = refined_probability
+
+            prediction.pseudo_label &= prediction.pseudo_mask
 
         return predictions
 
 
 def build_label_refinement(cfg):
     steps = []
+
+    if cfg.steps[0].name != "threshold":
+        raise ValueError("The first step must be 'threshold'")
 
     for step in cfg.steps:
         match step.name:
@@ -549,14 +577,12 @@ def build_label_refinement(cfg):
                 steps.append(
                     ConfidenceMask(
                         threshold=step.threshold,
-                        update_label=step.update_label,
                     )
                 )
             case "uncertainty_mask":
                 steps.append(
                     UncertaintyMask(
                         threshold=step.threshold,
-                        update_label=step.update_label,
                     )
                 )
             case "remove_small_objects":
